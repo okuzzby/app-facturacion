@@ -210,7 +210,7 @@ function docPagador(p) {
 // (mismo CUIT/DNI) queda afuera aunque el id de MP sea otro. Excluye además lo que
 // el usuario pagó (collector = otro) y sus cargas/transferencias propias.
 // Devuelve el MOTIVO por el que un pago se descarta, o null si es un cobro válido.
-function motivoDescarte(p, mpUserId, ownerDoc) {
+function motivoDescarte(p, mpUserId, ownerDoc, ownerName) {
   if (!p) return 'sin datos'
   if (p.status !== 'approved') return `estado ${p.status}`
   if (!(Number(p.transaction_amount) > 0)) return 'monto no positivo'
@@ -222,6 +222,14 @@ function motivoDescarte(p, mpUserId, ownerDoc) {
   const col = p.collector_id ?? p.collector?.id
   const pay = p.payer?.id ?? p.payer_id
   if (String(col) !== String(mpUserId)) return 'no entró a su cuenta (collector distinto)'
+  if (esTransferenciaBancaria(p)) {
+    // MP informa estas transferencias (CBU/CVU/alias) con el titular como pagador, así que
+    // no se puede comparar documento ni id. Solo descartamos si el banco informa que el
+    // remitente real es el mismo titular.
+    const bn = nombreBanco(p)
+    if (bn && ownerName && normNombre(bn) === normNombre(ownerName)) return 'transferencia propia (mismo nombre)'
+    return null
+  }
   if (String(pay) === String(mpUserId)) return 'pagador = su propia cuenta de MP'
   if (ownerDoc) {
     const pd = docPagador(p)
@@ -230,8 +238,23 @@ function motivoDescarte(p, mpUserId, ownerDoc) {
   return null
 }
 
-function esEntrada(p, mpUserId, ownerDoc) {
-  return motivoDescarte(p, mpUserId, ownerDoc) === null
+// Transferencia bancaria entrante (CBU/CVU/alias): MP la registra como account_fund.
+function esTransferenciaBancaria(p) {
+  return (
+    p?.operation_type === 'account_fund' &&
+    (p?.payment_type_id === 'bank_transfer' || p?.payment_method_id === 'cvu')
+  )
+}
+function nombreBanco(p) {
+  const n = p?.point_of_interaction?.transaction_data?.bank_info?.payer?.long_name
+  return n ? String(n).trim() : ''
+}
+function normNombre(n) {
+  return String(n).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ')
+}
+
+function esEntrada(p, mpUserId, ownerDoc, ownerName) {
+  return motivoDescarte(p, mpUserId, ownerDoc, ownerName) === null
 }
 
 // Nombre de quien pagó/transfirió. Los pagos normales traen payer.first/last_name;
@@ -241,13 +264,14 @@ export function nombrePagador(p) {
   if (f) return f
   const bi = p?.point_of_interaction?.transaction_data?.bank_info?.payer?.long_name
   if (bi) return String(bi).trim()
+  if (esTransferenciaBancaria(p)) return 'Transferencia bancaria' // el remitente real no lo informa la API
   return p?.payer?.email || ''
 }
 
 // Diagnóstico (solo lectura): resumen de pagos recientes SIN filtrar, con el motivo
 // por el que cada uno se aceptaría o se descartaría. No incluye datos sensibles de más.
-export function resumenDiagnostico(p, mpUserId, ownerDoc) {
-  const motivo = motivoDescarte(p, mpUserId, ownerDoc)
+export function resumenDiagnostico(p, mpUserId, ownerDoc, ownerName) {
+  const motivo = motivoDescarte(p, mpUserId, ownerDoc, ownerName)
   return {
     id: p.id,
     fecha: p.date_approved || p.date_created,
@@ -269,8 +293,8 @@ export function resumenDiagnostico(p, mpUserId, ownerDoc) {
 
 // Inserta cobros nuevos (ignora los que ya existen para no pisar 'facturado').
 // Devuelve las filas efectivamente insertadas (nuevas). Solo entradas (cobros).
-export async function guardarCobrosNuevos(supabaseAdmin, userId, pagos, mpUserId, ownerDoc) {
-  const filas = pagos.filter((p) => esEntrada(p, mpUserId, ownerDoc)).map((p) => pagoAFila(userId, p))
+export async function guardarCobrosNuevos(supabaseAdmin, userId, pagos, mpUserId, ownerDoc, ownerName) {
+  const filas = pagos.filter((p) => esEntrada(p, mpUserId, ownerDoc, ownerName)).map((p) => pagoAFila(userId, p))
   if (filas.length === 0) return []
   const { data, error } = await supabaseAdmin
     .from('mp_cobros')
