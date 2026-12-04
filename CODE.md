@@ -51,3 +51,9 @@ Tablas en `public`: `perfiles`, `credenciales_arca`, `productos_configurados`, `
 - Si necesita ver Render o Supabase, usar el `.env` y las consultas directas; el usuario se molesta si lo mando a otras interfaces o a copiar logs a mano.
 - Commits con la línea `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. No commitear `.env` ni `.codeventmar-mcp.json`.
 - Memoria adicional del agente en `C:\Users\OkuZz\.claude\projects\D--CodeVentmar-App-de-Facturacion\memory\`.
+
+## Mercado Pago: lo que devuelve la API (verificado 2026-12-04, cuenta de Alberto)
+- Cobros = `/v1/payments/search` aprobados; filtro en `backend/mp.js` (`motivoDescarte`). Descarta préstamos (`loan origination`/`creditos@mercadopago.com`), pagos propios y mismo documento. Los rendimientos no aparecen en la API.
+- MP→MP (`money_transfer`, `account_money`): sin nombre; trae email y **CUIT/DNI del pagador**. El nombre se resuelve con el padrón de ARCA (`crearResolverNombres` en `server.js`, caché por CUIT, tope 25 por sync) y se guarda en `mp_cobros.pagador_nombre`; también completa filas viejas que tenían solo email.
+- Transferencias por CVU/alias (`account_fund` + `bank_transfer`/`cvu`): MP pone al titular como pagador y **no informa el remitente** (`bank_info.payer` todo null). Se aceptan igual y se muestran como "Transferencia bancaria"; el nombre se escribe a mano al facturar. Posible vía futura: reportes de cuenta de MP (requeriría reconectar con más permisos).
+- Diagnóstico: `/mercadopago?diag=1` (lista sin filtrar + detalle por ID de pago).

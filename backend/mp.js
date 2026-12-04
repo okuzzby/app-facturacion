@@ -293,13 +293,47 @@ export function resumenDiagnostico(p, mpUserId, ownerDoc, ownerName) {
 
 // Inserta cobros nuevos (ignora los que ya existen para no pisar 'facturado').
 // Devuelve las filas efectivamente insertadas (nuevas). Solo entradas (cobros).
-export async function guardarCobrosNuevos(supabaseAdmin, userId, pagos, mpUserId, ownerDoc, ownerName) {
-  const filas = pagos.filter((p) => esEntrada(p, mpUserId, ownerDoc, ownerName)).map((p) => pagoAFila(userId, p))
+export async function guardarCobrosNuevos(supabaseAdmin, userId, pagos, mpUserId, ownerDoc, ownerName, resolverNombre) {
+  const filas = []
+  const resueltos = new Set() // ids de pago cuyo nombre salió del padrón
+  for (const p of pagos.filter((x) => esEntrada(x, mpUserId, ownerDoc, ownerName))) {
+    const fila = pagoAFila(userId, p)
+    const doc = docPagador(p)
+    // MP→MP solo trae el email: con el CUIT/CUIL del pagador buscamos su nombre en el padrón.
+    if (resolverNombre && doc.length === 11 && (!fila.pagador_nombre || fila.pagador_nombre.includes('@'))) {
+      const n = await resolverNombre(doc)
+      if (n) {
+        fila.pagador_nombre = n
+        resueltos.add(fila.mp_payment_id)
+      }
+    }
+    filas.push(fila)
+  }
   if (filas.length === 0) return []
   const { data, error } = await supabaseAdmin
     .from('mp_cobros')
     .upsert(filas, { onConflict: 'user_id,mp_payment_id', ignoreDuplicates: true })
     .select('*')
   if (error) throw new Error(error.message)
+
+  // Completar el nombre en cobros ya guardados que tenían solo email (o nada).
+  if (resueltos.size) {
+    const { data: viejos } = await supabaseAdmin
+      .from('mp_cobros')
+      .select('mp_payment_id, pagador_nombre')
+      .eq('user_id', userId)
+      .in('mp_payment_id', [...resueltos])
+    for (const v of viejos || []) {
+      if (v.pagador_nombre && !v.pagador_nombre.includes('@')) continue
+      const f = filas.find((x) => x.mp_payment_id === v.mp_payment_id)
+      if (f?.pagador_nombre) {
+        await supabaseAdmin
+          .from('mp_cobros')
+          .update({ pagador_nombre: f.pagador_nombre })
+          .eq('user_id', userId)
+          .eq('mp_payment_id', v.mp_payment_id)
+      }
+    }
+  }
   return data || []
 }

@@ -1319,6 +1319,38 @@ app.post('/mp/desconectar', requireAuth, async (req, res) => {
   res.json({ ok: true })
 })
 
+// Nombre de una persona/empresa a partir de su CUIT/CUIL, desde el padrón de ARCA con el
+// certificado de la app. Caché por CUIT (también de los fallos) y tope de consultas nuevas
+// por sincronización para no demorar la respuesta. Si falla, devuelve '' (queda el email).
+const cacheNombresPadron = new Map()
+function crearResolverNombres(maxNuevas = 25) {
+  let nuevas = 0
+  let app
+  return async (doc) => {
+    if (cacheNombresPadron.has(doc)) return cacheNombresPadron.get(doc)
+    if (nuevas >= maxNuevas) return ''
+    nuevas++
+    try {
+      if (app === undefined) app = (await certPadronApp()) || null
+      if (!app) return ''
+      const d = await datosPadron({
+        cuit: app.cuit,
+        idPersona: doc,
+        certPem: app.certPem,
+        keyPem: app.keyPem,
+        servicio: 'ws_sr_constancia_inscripcion',
+      })
+      const nombre = (d?.razonSocial || '').trim()
+      cacheNombresPadron.set(doc, nombre)
+      return nombre
+    } catch (e) {
+      console.log('[MP] padrón no resolvió', doc, String((e && e.message) || e).slice(0, 120))
+      cacheNombresPadron.set(doc, '')
+      return ''
+    }
+  }
+}
+
 // Traer los últimos cobros de Mercado Pago y guardarlos (sin facturar).
 app.post('/mp/cobros/sync', requireAuth, requirePro, async (req, res) => {
   if (!supabaseAdmin) return res.status(500).json({ error: 'Backend sin SUPABASE_SERVICE_ROLE_KEY' })
@@ -1327,7 +1359,7 @@ app.post('/mp/cobros/sync', requireAuth, requirePro, async (req, res) => {
     if (!tk) return res.status(400).json({ error: 'No tenés Mercado Pago conectado' })
     const ownerDoc = await docTitular(tk.accessToken)
     const pagos = await buscarPagosTodos(tk.accessToken)
-    const nuevos = await guardarCobrosNuevos(supabaseAdmin, req.user.id, pagos, tk.mpUserId, ownerDoc)
+    const nuevos = await guardarCobrosNuevos(supabaseAdmin, req.user.id, pagos, tk.mpUserId, ownerDoc, undefined, crearResolverNombres())
     res.json({ ok: true, nuevos: nuevos.length })
   } catch (e) {
     res.status(500).json({ error: String((e && e.message) || e) })
@@ -1474,7 +1506,7 @@ app.post('/mp/webhook', async (req, res) => {
     if (!pago || pago.status !== 'approved') return
 
     const ownerDoc = await docTitular(tk.accessToken)
-    const nuevos = await guardarCobrosNuevos(supabaseAdmin, cta.user_id, [pago], tk.mpUserId || cta.mp_user_id, ownerDoc)
+    const nuevos = await guardarCobrosNuevos(supabaseAdmin, cta.user_id, [pago], tk.mpUserId || cta.mp_user_id, ownerDoc, undefined, crearResolverNombres(3))
 
     // Facturación automática (si está activada, hay producto por defecto y el
     // usuario tiene Pro vigente — MP es una función del plan Pro).
