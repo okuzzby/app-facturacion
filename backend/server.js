@@ -52,6 +52,7 @@ import {
   obtenerUsuario,
   guardarCobrosNuevos,
   resumenDiagnostico,
+  obtenerUsuarioPorId,
 } from './mp.js'
 
 // Documento (CUIT/DNI) del titular de la cuenta de MP conectada, solo dígitos.
@@ -1340,6 +1341,13 @@ app.get('/mp/diagnostico', requireAuth, async (req, res) => {
   try {
     const tk = await accessTokenValido(supabaseAdmin, req.user.id)
     if (!tk) return res.status(400).json({ error: 'No tenés Mercado Pago conectado' })
+    // Detalle de UN pago (?id=...): JSON completo del pago + datos públicos del pagador.
+    if (req.query.id) {
+      const pago = await obtenerPago(tk.accessToken, String(req.query.id))
+      const pid = pago?.payer?.id ?? pago?.payer_id
+      const usuario = pid && String(pid) !== String(tk.mpUserId) ? await obtenerUsuarioPorId(tk.accessToken, pid) : null
+      return res.json({ pago, usuarioPagador: usuario })
+    }
     const me = await obtenerUsuario(tk.accessToken)
     const ownerDoc = String(me?.identification?.number || '').replace(/\D/g, '')
     const pagos = []

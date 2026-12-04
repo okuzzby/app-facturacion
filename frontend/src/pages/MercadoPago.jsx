@@ -144,10 +144,12 @@ export default function MercadoPago() {
   const verDiag = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('diag')
   const [diag, setDiag] = useState(null)
   const [cargandoDiag, setCargandoDiag] = useState(false)
+  const [diagId, setDiagId] = useState('')
   async function cargarDiag() {
     setCargandoDiag(true)
     try {
-      setDiag(await apiMP('/mp/diagnostico'))
+      const id = diagId.trim().replace(/\D/g, '')
+      setDiag(await apiMP(id ? `/mp/diagnostico?id=${id}` : '/mp/diagnostico'))
     } catch (e) {
       setDiag({ error: e.message ?? String(e) })
     } finally {
@@ -402,8 +404,15 @@ export default function MercadoPago() {
 
             {verDiag && (
               <div style={{ marginTop: 16 }}>
+                <input
+                  value={diagId}
+                  onChange={(e) => setDiagId(e.target.value)}
+                  placeholder="ID de un pago (opcional, para ver el detalle)"
+                  inputMode="numeric"
+                  style={{ width: '100%', marginBottom: 8 }}
+                />
                 <button type="button" className="secundario" onClick={cargarDiag} disabled={cargandoDiag}>
-                  {cargandoDiag ? 'Consultando…' : 'Diagnóstico: ver pagos de MP sin filtrar'}
+                  {cargandoDiag ? 'Consultando…' : diagId.trim() ? 'Diagnóstico: ver detalle del pago' : 'Diagnóstico: ver pagos de MP sin filtrar'}
                 </button>
                 {diag && (
                   <pre style={{ fontSize: 11, overflow: 'auto', maxHeight: 420, marginTop: 8, whiteSpace: 'pre-wrap' }}>

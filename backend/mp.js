@@ -165,6 +165,15 @@ export async function obtenerUsuario(accessToken) {
   return r.json().catch(() => ({}))
 }
 
+// Diagnóstico: datos públicos de otro usuario de MP (por id), si la API los deja ver.
+export async function obtenerUsuarioPorId(accessToken, id) {
+  const r = await fetch(`${API}/users/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+  })
+  const j = await r.json().catch(() => ({}))
+  return { status: r.status, data: j }
+}
+
 export async function obtenerPago(accessToken, id) {
   const r = await fetch(`${API}/v1/payments/${id}`, {
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
@@ -205,6 +214,10 @@ function motivoDescarte(p, mpUserId, ownerDoc) {
   if (!p) return 'sin datos'
   if (p.status !== 'approved') return `estado ${p.status}`
   if (!(Number(p.transaction_amount) > 0)) return 'monto no positivo'
+  // Desembolsos de préstamos de Mercado Pago: es plata prestada, no una venta.
+  if (/loan origination/i.test(p.description || '') || /^creditos@mercadopago\.com$/i.test(p.payer?.email || '')) {
+    return 'préstamo de Mercado Pago (no es una venta)'
+  }
   if (!mpUserId) return null
   const col = p.collector_id ?? p.collector?.id
   const pay = p.payer?.id ?? p.payer_id
