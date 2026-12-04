@@ -140,6 +140,21 @@ export default function MercadoPago() {
     }
   }
 
+  // Diagnóstico (solo con ?diag=1): pagos recientes de MP sin filtrar y por qué se aceptan o descartan.
+  const verDiag = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('diag')
+  const [diag, setDiag] = useState(null)
+  const [cargandoDiag, setCargandoDiag] = useState(false)
+  async function cargarDiag() {
+    setCargandoDiag(true)
+    try {
+      setDiag(await apiMP('/mp/diagnostico'))
+    } catch (e) {
+      setDiag({ error: e.message ?? String(e) })
+    } finally {
+      setCargandoDiag(false)
+    }
+  }
+
   // Al entrar (cuenta conectada) se actualiza sola, una vez por visita.
   const yaSincronizo = useRef(false)
   useEffect(() => {
@@ -383,6 +398,19 @@ export default function MercadoPago() {
                 )
               })}
             </div>
+
+            {verDiag && (
+              <div style={{ marginTop: 16 }}>
+                <button type="button" className="secundario" onClick={cargarDiag} disabled={cargandoDiag}>
+                  {cargandoDiag ? 'Consultando…' : 'Diagnóstico: ver pagos de MP sin filtrar'}
+                </button>
+                {diag && (
+                  <pre style={{ fontSize: 11, overflow: 'auto', maxHeight: 420, marginTop: 8, whiteSpace: 'pre-wrap' }}>
+                    {JSON.stringify(diag, null, 1)}
+                  </pre>
+                )}
+              </div>
+            )}
 
             {total > 0 && (
               <div className="paginador">

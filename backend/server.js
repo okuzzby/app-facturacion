@@ -51,6 +51,7 @@ import {
   obtenerPago,
   obtenerUsuario,
   guardarCobrosNuevos,
+  resumenDiagnostico,
 } from './mp.js'
 
 // Documento (CUIT/DNI) del titular de la cuenta de MP conectada, solo dígitos.
@@ -1327,6 +1328,31 @@ app.post('/mp/cobros/sync', requireAuth, requirePro, async (req, res) => {
     const pagos = await buscarPagosTodos(tk.accessToken)
     const nuevos = await guardarCobrosNuevos(supabaseAdmin, req.user.id, pagos, tk.mpUserId, ownerDoc)
     res.json({ ok: true, nuevos: nuevos.length })
+  } catch (e) {
+    res.status(500).json({ error: String((e && e.message) || e) })
+  }
+})
+
+// Diagnóstico (solo lectura): pagos recientes de MP SIN filtrar (todos los estados),
+// con el motivo por el que cada uno se aceptaría o descartaría. Solo del propio usuario.
+app.get('/mp/diagnostico', requireAuth, async (req, res) => {
+  if (!supabaseAdmin) return res.status(500).json({ error: 'Backend sin SUPABASE_SERVICE_ROLE_KEY' })
+  try {
+    const tk = await accessTokenValido(supabaseAdmin, req.user.id)
+    if (!tk) return res.status(400).json({ error: 'No tenés Mercado Pago conectado' })
+    const me = await obtenerUsuario(tk.accessToken)
+    const ownerDoc = String(me?.identification?.number || '').replace(/\D/g, '')
+    const pagos = []
+    for (let i = 0; i < 3; i++) {
+      const page = await buscarPagos(tk.accessToken, { limit: 50, offset: i * 50, status: null })
+      pagos.push(...page)
+      if (page.length < 50) break
+    }
+    res.json({
+      titular: { id: me?.id, nombre: [me?.first_name, me?.last_name].filter(Boolean).join(' '), tieneDoc: Boolean(ownerDoc) },
+      total: pagos.length,
+      pagos: pagos.map((p) => resumenDiagnostico(p, tk.mpUserId, ownerDoc)),
+    })
   } catch (e) {
     res.status(500).json({ error: String((e && e.message) || e) })
   }

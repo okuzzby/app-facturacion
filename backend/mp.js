@@ -130,14 +130,14 @@ export async function accessTokenValido(supabaseAdmin, userId) {
 
 // --------- lectura de cobros ---------
 // Busca los últimos pagos APROBADOS (entradas) de la cuenta.
-export async function buscarPagos(accessToken, { limit = 50, offset = 0 } = {}) {
+export async function buscarPagos(accessToken, { limit = 50, offset = 0, status = 'approved' } = {}) {
   const p = new URLSearchParams({
     sort: 'date_created',
     criteria: 'desc',
-    status: 'approved',
     limit: String(limit),
     offset: String(offset),
   })
+  if (status) p.set('status', status) // status = null → todos los estados (diagnóstico)
   const r = await fetch(`${API}/v1/payments/search?${p.toString()}`, {
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
   })
@@ -199,19 +199,58 @@ function docPagador(p) {
 // DISTINTO — así una transferencia que el titular se hace desde otra cuenta suya
 // (mismo CUIT/DNI) queda afuera aunque el id de MP sea otro. Excluye además lo que
 // el usuario pagó (collector = otro) y sus cargas/transferencias propias.
-function esEntrada(p, mpUserId, ownerDoc) {
-  if (!p || p.status !== 'approved') return false
-  if (!(Number(p.transaction_amount) > 0)) return false
-  if (!mpUserId) return true
+// Devuelve el MOTIVO por el que un pago se descarta, o null si es un cobro válido.
+function motivoDescarte(p, mpUserId, ownerDoc) {
+  if (!p) return 'sin datos'
+  if (p.status !== 'approved') return `estado ${p.status}`
+  if (!(Number(p.transaction_amount) > 0)) return 'monto no positivo'
+  if (!mpUserId) return null
   const col = p.collector_id ?? p.collector?.id
   const pay = p.payer?.id ?? p.payer_id
-  if (String(col) !== String(mpUserId)) return false // no entró a su cuenta
-  if (String(pay) === String(mpUserId)) return false // mismo id de MP → él mismo
+  if (String(col) !== String(mpUserId)) return 'no entró a su cuenta (collector distinto)'
+  if (String(pay) === String(mpUserId)) return 'pagador = su propia cuenta de MP'
   if (ownerDoc) {
     const pd = docPagador(p)
-    if (pd && pd === String(ownerDoc)) return false // mismo documento → él mismo (otra cuenta suya)
+    if (pd && pd === String(ownerDoc)) return 'mismo documento que el titular'
   }
-  return true
+  return null
+}
+
+function esEntrada(p, mpUserId, ownerDoc) {
+  return motivoDescarte(p, mpUserId, ownerDoc) === null
+}
+
+// Nombre de quien pagó/transfirió. Los pagos normales traen payer.first/last_name;
+// las transferencias bancarias suelen traerlo en bank_info (long_name).
+export function nombrePagador(p) {
+  const f = [p?.payer?.first_name, p?.payer?.last_name].filter(Boolean).join(' ').trim()
+  if (f) return f
+  const bi = p?.point_of_interaction?.transaction_data?.bank_info?.payer?.long_name
+  if (bi) return String(bi).trim()
+  return p?.payer?.email || ''
+}
+
+// Diagnóstico (solo lectura): resumen de pagos recientes SIN filtrar, con el motivo
+// por el que cada uno se aceptaría o se descartaría. No incluye datos sensibles de más.
+export function resumenDiagnostico(p, mpUserId, ownerDoc) {
+  const motivo = motivoDescarte(p, mpUserId, ownerDoc)
+  return {
+    id: p.id,
+    fecha: p.date_approved || p.date_created,
+    monto: p.transaction_amount,
+    status: p.status,
+    status_detail: p.status_detail,
+    operation_type: p.operation_type,
+    payment_type: p.payment_type_id,
+    payment_method: p.payment_method_id,
+    descripcion: p.description,
+    collector_id: p.collector_id ?? p.collector?.id,
+    payer_id: p.payer?.id ?? p.payer_id,
+    payer_doc: docPagador(p) || null,
+    nombre_pagador: nombrePagador(p) || null,
+    bank_payer: p.point_of_interaction?.transaction_data?.bank_info?.payer?.long_name || null,
+    resultado: motivo === null ? 'ACEPTADO' : `DESCARTADO: ${motivo}`,
+  }
 }
 
 // Inserta cobros nuevos (ignora los que ya existen para no pisar 'facturado').
