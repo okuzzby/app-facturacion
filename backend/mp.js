@@ -184,6 +184,7 @@ export function pagoAFila(userId, pago) {
     medio: pago.payment_method_id || pago.payment_type_id || null,
     estado: pago.status || null,
     fecha: pago.date_approved || pago.date_created || null,
+    pagador_nombre: nombrePagador(pago) || null,
   }
 }
 

@@ -372,8 +372,9 @@ export default function MercadoPago() {
                       <span className="hrow-ic"><IconMP /></span>
                     )}
                     <div className="hrow-mid">
-                      <div className="hrow-t">{c.descripcion || 'Cobro Mercado Pago'}</div>
+                      <div className="hrow-t">{c.pagador_nombre || c.descripcion || 'Cobro Mercado Pago'}</div>
                       <div className="hrow-meta">
+                        {c.pagador_nombre && c.descripcion ? `${c.descripcion} · ` : ''}
                         {c.medio ? `${c.medio} · ` : ''}{fecha(c.fecha)}
                         {c.facturado && <span className="hrow-fact"> · Facturado ✓</span>}
                       </div>
