@@ -1343,21 +1343,11 @@ function crearResolverNombres(maxNuevas = 25) {
       })
       let nombre = (d?.razonSocial || '').trim()
       if (!nombre) {
-        console.log('[MP] padrón (constancia) sin nombre para', doc, JSON.stringify(d?.raw || {}).slice(0, 250))
-        // Segunda fuente: padrón A13 (cubre CUIL/CUIT que la constancia no devuelve).
-        try {
-          const d2 = await datosPadron({
-            cuit: app.cuit,
-            idPersona: doc,
-            certPem: app.certPem,
-            keyPem: app.keyPem,
-            servicio: 'ws_sr_padron_a13',
-          })
-          nombre = (d2?.razonSocial || '').trim()
-          if (!nombre) console.log('[MP] padrón A13 sin nombre para', doc, JSON.stringify(d2?.raw || {}).slice(0, 250))
-        } catch (e2) {
-          console.log('[MP] padrón A13 falló para', doc, String((e2 && e2.message) || e2).slice(0, 200))
-        }
+        // Si ARCA marca error de constancia (domicilio incompleto, etc.) igual informa el
+        // nombre en errorConstancia (a veces entero en 'apellido').
+        const ec = d?.raw?.errorConstancia
+        nombre = [ec?.apellido, ec?.nombre].filter(Boolean).join(' ').trim()
+        if (!nombre) console.log('[MP] padrón sin nombre para', doc, JSON.stringify(d?.raw || {}).slice(0, 250))
       }
       cacheNombresPadron.set(doc, nombre)
       return nombre
