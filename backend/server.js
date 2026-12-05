@@ -51,6 +51,7 @@ import {
   obtenerPago,
   obtenerUsuario,
   guardarCobrosNuevos,
+  consultarReportes,
   resumenDiagnostico,
   obtenerUsuarioPorId,
 } from './mp.js'
@@ -1373,6 +1374,8 @@ app.get('/mp/diagnostico', requireAuth, async (req, res) => {
   try {
     const tk = await accessTokenValido(supabaseAdmin, req.user.id)
     if (!tk) return res.status(400).json({ error: 'No tenés Mercado Pago conectado' })
+    // Reportes de cuenta (?reportes=1): qué columnas ofrece MP. Solo lectura.
+    if (req.query.reportes) return res.json(await consultarReportes(tk.accessToken))
     // Detalle de UN pago (?id=...): JSON completo del pago + datos públicos del pagador.
     if (req.query.id) {
       const pago = await obtenerPago(tk.accessToken, String(req.query.id))

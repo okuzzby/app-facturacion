@@ -174,6 +174,29 @@ export async function obtenerUsuarioPorId(accessToken, id) {
   return { status: r.status, data: j }
 }
 
+// Diagnóstico (solo GET): configuración y lista de los reportes de cuenta de MP, para ver
+// qué columnas ofrecen. No programa ni modifica nada.
+export async function consultarReportes(accessToken) {
+  const rutas = [
+    '/v1/account/settlement_report/config',
+    '/v1/account/release_report/config',
+    '/v1/account/settlement_report/list',
+  ]
+  const out = {}
+  for (const ruta of rutas) {
+    try {
+      const r = await fetch(`${API}${ruta}`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      })
+      const j = await r.json().catch(() => null)
+      out[ruta] = { status: r.status, data: Array.isArray(j) ? j.slice(0, 3) : j }
+    } catch (e) {
+      out[ruta] = { error: String((e && e.message) || e) }
+    }
+  }
+  return out
+}
+
 export async function obtenerPago(accessToken, id) {
   const r = await fetch(`${API}/v1/payments/${id}`, {
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
